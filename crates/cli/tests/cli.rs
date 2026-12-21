@@ -49,8 +49,26 @@ fn build_verify_and_run_hello_world() {
 
     let verified = omnirt(dir.path(), &["verify", bundle]);
     assert!(verified.status.success(), "{}", stderr(&verified));
+    let verified = stdout(&verified);
+    assert!(verified.contains("Bundle format 1\n"));
 
     let ran = omnirt(dir.path(), &["run", "--quiet", bundle]);
+    assert!(ran.status.success(), "{}", stderr(&ran));
+    assert_eq!(stdout(&ran), "Hello from OmniRuntime!\n");
+
+    let compressed = "hello_world/compressed.omni";
+    let built = omnirt(
+        dir.path(),
+        &["build", "hello_world", "--format", "2", "-o", compressed],
+    );
+    assert!(built.status.success(), "{}", stderr(&built));
+    let checked = omnirt(dir.path(), &["verify", compressed]);
+    assert!(checked.status.success(), "{}", stderr(&checked));
+    assert_eq!(
+        stdout(&checked),
+        verified.replace("Bundle format 1\n", "Bundle format 2\n")
+    );
+    let ran = omnirt(dir.path(), &["run", "--quiet", compressed]);
     assert!(ran.status.success(), "{}", stderr(&ran));
     assert_eq!(stdout(&ran), "Hello from OmniRuntime!\n");
 }

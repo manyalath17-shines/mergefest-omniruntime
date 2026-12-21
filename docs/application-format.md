@@ -65,9 +65,12 @@ These stop the app instead of returning a code: a pointer outside its memory, lo
 
 In Rust, [`omnirt-guest`](../crates/guest) wraps all of this.
 
-## Bundles (format 1)
+## Bundles
 
-A `.omni` file is a tar archive. You can list one with `tar tvf app.omni`.
+A `.omni` file is a plain tar archive (format 1) or one Zstandard frame containing a tar archive (format 2). `omnirt build` defaults to format 1. Use `omnirt build --format 2` to opt in. `omnirt verify app.omni` reports the detected format.
+
+- List format 1 with `tar tvf app.omni`.
+- List format 2 with `zstd -dc app.omni | tar -tvf -`.
 
 ```text
 simple_counter-0.1.0.omni
@@ -82,8 +85,10 @@ The first file is always `omnirt-bundle.json`, the index:
 {"format":1,"files":[{"path":"app.toml","size":291,"blake3":"5d1c…"},{"path":"target/…/simple_counter.wasm","size":20811,"blake3":"a07e…"}]}
 ```
 
-It lists every other file, in order, with its size and the BLAKE3 hash of its contents. Every tar header is written the same way, so the same app always gives the same bytes.
+It lists every other file in path order, with its uncompressed size and the BLAKE3 hash of its contents. The index in format 2 has `"format":2`. Its writer uses deterministic tar headers and Zstandard level 3, single-threaded, with no dictionary, an 8 MiB window limit, a frame checksum, and no content-size field. The encoder version is recorded in `Cargo.lock` so builds with the same locked dependencies and settings produce identical bytes.
 
-The bundle's **digest** is the BLAKE3 hash of the index. Because the index holds every file's hash, changing any byte of any file changes the digest.
+The bundle's **digest** in either format is the BLAKE3 hash of the exact format 1 JSON index rebuilt from the verified files. It uses `"format":1`, then `files`, with each entry's `path`, `size` and `blake3` in that order. The same files and paths therefore keep the same digest across formats and compression levels.
 
 A bundle is refused, before anything in it is used, if the index isn't first or can't be read, a file isn't in the index or is missing from the bundle, a hash doesn't match, a path leaves the bundle (`..`, `/` at the start, `\`), an entry isn't a regular file, the files add up to more than 64 MiB, or `app.toml` is invalid. Unpacking never overwrites existing files.
+
+Format 2 also limits the index to 4 MiB, the decoder window to 8 MiB, and the entire decompressed tar stream to 72 MiB, including the index, headers and padding. Reading stops when any limit is exceeded. Additional frames and data after the archive are rejected.

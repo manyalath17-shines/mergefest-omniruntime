@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use omnirt_bundle::Bundle;
+use omnirt_bundle::{Bundle, BundleFormat};
 use omnirt_host::{ExecutionContext, Storage};
 use omnirt_manifest::Capability;
 use omnirt_runtime::{App, RunError, RunOptions, Runtime};
@@ -47,6 +47,9 @@ enum Command {
         /// Where to write the bundle. Defaults to NAME-VERSION.omni in the app folder.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Bundle format: 1 for tar, 2 for Zstandard-compressed tar.
+        #[arg(long, default_value = "1")]
+        format: BundleFormat,
     },
     /// Run an app from a .omni bundle or an app folder.
     Run {
@@ -82,7 +85,11 @@ enum Command {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::New { name } => new(&name),
-        Command::Build { app, output } => build(&app, output),
+        Command::Build {
+            app,
+            output,
+            format,
+        } => build(&app, output, format),
         Command::Run {
             app,
             grants,
@@ -128,14 +135,14 @@ fn open(path: &Path) -> Result<(Bundle, App)> {
     Ok((bundle, app))
 }
 
-fn build(dir: &Path, output: Option<PathBuf>) -> Result<()> {
+fn build(dir: &Path, output: Option<PathBuf>, format: BundleFormat) -> Result<()> {
     if !dir.is_dir() {
         bail!("{} is not an app folder", dir.display());
     }
     // Loading the app first means a bundle that can't run is never written.
     let (bundle, _) = open(dir)?;
     let output = output.unwrap_or_else(|| dir.join(bundle.file_name()));
-    bundle.write_to_path(&output)?;
+    bundle.write_to_path_with_format(&output, format)?;
     println!("Built {}", output.display());
     println!("Digest {}", bundle.digest());
     Ok(())
@@ -217,6 +224,9 @@ fn verify(path: &Path) -> Result<()> {
     let (bundle, app) = open(path)?;
     let manifest = app.manifest();
     println!("{} {} is ok", manifest.name, manifest.version);
+    if !path.is_dir() {
+        println!("Bundle format {}", bundle.format());
+    }
     println!("Digest {}", bundle.digest());
     Ok(())
 }
